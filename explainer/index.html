@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogSentry walkthrough</title>
+<meta name="claude:search" content="A step-through walkthrough of a security log anomaly detection project: raw login logs become features, three detectors score them, alerts are ranked and evaluated, and an LLM agent writes cited triage notes. You click Next to light up each stage of an animated pipeline diagram. Warm paper background, monospace type, pastel outlined boxes, like an interactive system design lesson.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4ebe0,#1a1815);--card:light-dark(#f8f1e7,#23201c);--ink:light-dark(#1d1b18,#efe6d8);
+--mute:light-dark(#6d6458,#a99f91);--line:light-dark(#ddd3c5,#3b362f);--soft:light-dark(#fbf7f1,#2b2723);
+--peach:#fcd4ad;--blue:#a9c5e8;--lav:#cbbae6;--green:#cfe3b2;--box:#1d1b18}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header.top{display:flex;align-items:center;gap:10px;padding:16px 0;font-weight:700}
+header.top svg{flex:none}
+.crumb{color:var(--mute);font-size:13px;margin:18px 0 6px}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.05;margin:0 0 12px;font-weight:800;letter-spacing:-.02em}
+.lede{max-width:62ch;margin:0 0 14px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.chip{border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:3px 11px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 0 rgba(80,60,35,.06),0 10px 22px -16px rgba(80,60,35,.35)}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.metrics .card{padding:12px 14px}
+.metrics small{display:block;color:var(--mute);font-size:13px}
+.metrics b{display:block;font-size:16px;transition:opacity .25s}
+.metrics b.fade{opacity:0}
+@media(max-width:720px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;align-items:start}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}}
+.stage{padding:14px}
+.bar{display:flex;gap:4px;margin-bottom:10px}
+.bar i{flex:1;height:5px;border-radius:3px;background:var(--line)}
+.bar i.done{background:var(--ink)}
+svg.dia{width:100%;height:auto;display:block;color:var(--ink)}
+.n{transition:opacity .35s}
+.n.off{opacity:.28}
+.n .fill{stroke:currentColor;stroke-width:1.8}
+.n .sh{fill:currentColor}
+.bt{fill:var(--box);font:700 13px "JetBrains Mono",monospace;text-anchor:middle}
+.bs{fill:var(--box);font:400 11px "JetBrains Mono",monospace;text-anchor:middle;opacity:.75}
+.e path{fill:none;stroke:var(--line);stroke-width:2;marker-end:url(#a0);transition:stroke .3s}
+.e.on path{stroke:var(--ink);stroke-dasharray:6 5;marker-end:url(#a1);animation:march .8s linear infinite}
+.e text{font:11px "JetBrains Mono",monospace;fill:var(--mute);paint-order:stroke;stroke:var(--card);stroke-width:5px}
+.e.on text{fill:var(--ink);font-weight:700}
+@keyframes march{to{stroke-dashoffset:-11}}
+.cloud rect{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:4 4;transition:stroke .3s}
+.cloud text{font:12px "JetBrains Mono",monospace;fill:var(--mute)}
+.cloud.on rect{stroke:var(--ink);stroke-width:2}.cloud.on text{fill:var(--ink);font-weight:700}
+@media(prefers-reduced-motion:reduce){.e.on path{animation:none}.n,.metrics b{transition:none}}
+.text{border-top:1px solid var(--line);margin-top:12px;padding-top:14px}
+.text .k{font-size:13px;color:var(--mute)}
+.text h2{font-size:clamp(19px,2.4vw,24px);line-height:1.2;margin:2px 0 8px}
+.text p{margin:0 0 10px;max-width:70ch}
+.ctl{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+button{font:inherit;color:#1d1b18;min-height:44px;padding:0 18px;border-radius:8px;border:1.5px solid #1d1b18;cursor:pointer}
+button.pri{background:var(--green);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),1.5px 2.5px 0 #1d1b18}
+button.sec{background:#fbf7f1;box-shadow:0 1.5px 0 #34302b}
+button:active{transform:translate(1px,1px);box-shadow:none}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,.toc button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.count{color:var(--mute);font-size:13px;margin-left:auto}
+.toc{padding:14px}
+.toc h3{font-size:13px;color:var(--mute);margin:0 0 8px;font-weight:500}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc button{all:unset;box-sizing:border-box;display:flex;gap:10px;width:100%;min-height:36px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--mute);align-items:center}
+.toc button span{flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:11px}
+.toc button.cur{background:var(--soft);color:var(--ink);font-weight:700}
+.toc button.cur span{background:var(--green);border-color:#1d1b18;color:#1d1b18}
+.toc button.seen span{border-color:var(--ink);color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:4px 0 10px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:13px/1.55 "JetBrains Mono",monospace;overflow-x:auto;margin:4px 0 6px}
+.note{font-size:13px;color:var(--mute)}
+.formula{display:inline-block;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:2px 0 10px;font-weight:700}
+.spark{width:100%;max-width:520px;height:auto;display:block;color:var(--ink)}
+section.band{margin:34px 0 40px}
+section.band h2{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0 0 14px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media(max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.grid2 .card{padding:16px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.row b{flex:1 1 180px}
+.go{all:unset;cursor:pointer;font-size:13px;border:1.5px solid var(--ink);border-radius:6px;padding:2px 8px;min-height:24px}
+.go:focus-visible{outline:3px solid var(--blue)}
+.wk{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:center;padding:8px 0}
+.wk .track{height:30px;border-radius:8px;border:1.5px solid #1d1b18;display:flex;align-items:center;padding:0 10px;font-size:13px;color:#1d1b18;box-shadow:1.5px 2.5px 0 #1d1b18}
+footer{color:var(--mute);font-size:13px;padding:0 0 30px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" rx="4" fill="#cbbae6" stroke="#1d1b18" stroke-width="1.8"/><path d="M8 11h10M8 16h16M8 21h7" stroke="#1d1b18" stroke-width="1.8" stroke-linecap="round"/><circle cx="23" cy="21" r="3.2" fill="#fcd4ad" stroke="#1d1b18" stroke-width="1.6"/></svg>
+  LogSentry
+</header>
+
+<div class="crumb">Project walkthrough / one build, five gaps</div>
+<h1>How a login becomes a triage note</h1>
+<p class="lede">Follow the build stage by stage, from a billion raw logins to a note an analyst can act on, and see which piece proves which skill.</p>
+<div class="chips"><span class="chip">3 weekends</span><span class="chip">Intermediate</span><span class="chip">12 steps</span><span class="chip">LANL 2015 auth logs</span></div>
+
+<div class="metrics" aria-live="polite">
+  <div class="card"><small>Stage</small><b id="m0">—</b></div>
+  <div class="card"><small>Goes in</small><b id="m1">—</b></div>
+  <div class="card"><small>Comes out</small><b id="m2">—</b></div>
+  <div class="card"><small>Weekend</small><b id="m3">—</b></div>
+</div>
+
+<div class="main">
+  <div class="card stage">
+    <div class="bar" id="bar"></div>
+    <figure style="margin:0">
+      <svg class="dia" id="dia" viewBox="0 0 960 410" role="img" aria-label="Pipeline: auth logs feed features, three detectors score them, scores are ranked into top alerts and checked against red-team labels, and a triage agent on Cloud Run uses ATT&amp;CK pages to write cited notes that are graded."></svg>
+      <figcaption class="note" style="margin-top:6px">The lit path is the current step. Dashed arrows move in the direction data flows.</figcaption>
+    </figure>
+    <div class="text">
+      <div class="k" id="tk"></div>
+      <h2 id="th"></h2>
+      <div id="tp"></div>
+    </div>
+    <div class="ctl">
+      <button class="sec" id="prev">← Back</button>
+      <button class="pri" id="next">Next →</button>
+      <span class="count" id="cnt"></span>
+    </div>
+  </div>
+  <nav class="card toc" aria-label="Steps">
+    <h3>In this walkthrough</h3>
+    <ol id="toc"></ol>
+  </nav>
+</div>
+
+<section class="band">
+  <h2>One build covers all five gaps</h2>
+  <div class="grid2">
+    <div class="card">
+      <div id="gaps"></div>
+      <p class="note" style="margin:10px 0 0">Reuses what is already strong: anomaly detection, RAG, agents and eval.</p>
+    </div>
+    <div class="card">
+      <div id="plan"></div>
+      <p class="note" style="margin:10px 0 0">Push the README at the end of weekend 1, so something is public early.</p>
+    </div>
+  </div>
+</section>
+<footer>Dataset figures are from the public LANL 2015 release. Sample tables and the triage note are illustrative, written to show format, not model results.</footer>
+</div>
+
+<script>
+{
+const N=[
+ {id:'logs',x:20,y:170,w:120,h:70,c:'lav',t:'auth logs',s:'58 days',cyl:1},
+ {id:'lab',x:20,y:326,w:120,h:66,c:'lav',t:'red team',s:'749 events',cyl:1},
+ {id:'feat',x:190,y:170,w:140,h:70,c:'peach',t:'features',s:'user · hour'},
+ {id:'if',x:390,y:60,w:150,h:60,c:'blue',t:'Isolation Forest',s:'baseline'},
+ {id:'ae',x:390,y:175,w:150,h:60,c:'blue',t:'autoencoder',s:'TensorFlow'},
+ {id:'fc',x:390,y:290,w:150,h:60,c:'blue',t:'forecast gap',s:'volume model'},
+ {id:'rank',x:600,y:175,w:120,h:60,c:'green',t:'rank',s:'top-k alerts'},
+ {id:'eval',x:600,y:330,w:120,h:60,c:'green',t:'eval',s:'precision@k'},
+ {id:'att',x:790,y:46,w:145,h:66,c:'lav',t:'ATT&amp;CK',s:'RAG index',cyl:1},
+ {id:'agent',x:790,y:175,w:145,h:60,c:'peach',t:'triage agent',s:'LLM + tools'},
+ {id:'note',x:790,y:300,w:145,h:60,c:'peach',t:'triage note',s:'every claim cited'}
+];
+const E=[
+ {id:'e1',d:'M140 205 H186',l:'read',x:163,y:197},
+ {id:'e2',d:'M330 195 C360 195 360 90 386 90'},
+ {id:'e3',d:'M330 205 H386'},
+ {id:'e4',d:'M330 215 C360 215 360 320 386 320'},
+ {id:'e5',d:'M540 90 C570 90 570 195 596 195'},
+ {id:'e6',d:'M540 205 H596'},
+ {id:'e7',d:'M540 320 C570 320 570 215 596 215'},
+ {id:'e8',d:'M140 372 H596',l:'ground truth',x:265,y:366},
+ {id:'e9',d:'M660 235 V326',l:'scores',x:667,y:286,a:'start'},
+ {id:'e10',d:'M720 205 H786',l:'alerts',x:750,y:197},
+ {id:'e11',d:'M862 112 V171',l:'retrieve',x:869,y:146,a:'start'},
+ {id:'e12',d:'M862 235 V296',l:'writes',x:869,y:270,a:'start'},
+ {id:'e13',d:'M790 345 H724',l:'graded',x:752,y:339}
+];
+const F={peach:'var(--peach)',blue:'var(--blue)',lav:'var(--lav)',green:'var(--green)'};
+
+const feats=`<table><thead><tr><th>Feature</th><th>Why it can catch an attacker</th></tr></thead><tbody>
+<tr><td>logins this hour</td><td>bursts of activity</td></tr>
+<tr><td>distinct destination computers</td><td>lateral movement touches many hosts</td></tr>
+<tr><td>share of never-seen destinations</td><td>attackers explore, users repeat</td></tr>
+<tr><td>failed logon share</td><td>password guessing</td></tr>
+<tr><td>NTLM vs Kerberos mix</td><td>pass-the-hash leans on NTLM</td></tr>
+<tr><td>hour of day, weekend flag</td><td>activity at odd times</td></tr></tbody></table>`;
+
+const spark=(()=>{const W=520,H=110,n=48,pts=[],band=[];for(let i=0;i<n;i++){const base=30+22*Math.sin((i-6)/24*2*Math.PI);band.push(base);pts.push(base+(i===40?58:((i*37)%11)-5))}
+const X=i=>10+i*(W-20)/(n-1),Y=v=>H-10-v;const up=band.map((v,i)=>`${X(i)},${Y(v+12)}`).join(' '),dn=band.map((v,i)=>`${X(i)},${Y(v-12)}`).reverse().join(' ');
+return `<svg class="spark" viewBox="0 0 ${W} ${H+16}" role="img" aria-label="Hourly logins track the forecast band for two days, then spike far above it at one hour."><polygon points="${up} ${dn}" fill="var(--blue)" opacity=".45"/><polyline points="${pts.map((v,i)=>`${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="${X(40)}" cy="${Y(pts[40])}" r="5" fill="var(--peach)" stroke="currentColor" stroke-width="1.6"/><text x="${X(40)-10}" y="${Y(pts[40])+4}" text-anchor="end" font-size="11" fill="currentColor" font-family="JetBrains Mono,monospace">gap = alert</text><text x="10" y="${H+12}" font-size="11" fill="var(--mute)" font-family="JetBrains Mono,monospace">blue band: forecast · line: actual · illustrative</text></svg>`})();
+
+const ptable=`<table><thead><tr><th>Detector</th><th>p@10</th><th>p@50</th><th>p@100</th></tr></thead><tbody>
+${['Random (base rate)','Isolation Forest','Autoencoder','Forecast gap','Blend of all three'].map(r=>`<tr><td>${r}</td><td>—</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table><p class="note">The README's results table, to be filled after the run. Each cell gets a confidence interval and its lift over random.</p>`;
+
+const note=`<pre>ALERT   user U66@DOM1 · day 3, 03:00–04:00
+Summary U66 logged in to 14 computers in one hour.
+        Its usual hour touches 1–3.
+
+Evidence
+  - 14 distinct destinations, 11 never seen before  [ev:2,3]
+  - NTLM network logons fanning out from C17693      [ev:5]
+Likely technique
+  - T1021 Remote Services (lateral movement)        [att:T1021]
+  - T1078 Valid Accounts                            [att:T1078]
+Not ruled out  scheduled admin work: check change log
+Next           confirm with account owner; pull C17693 process logs
+Confidence     medium</pre><p class="note">Illustrative, written by hand to show the format. Each bracket points to an evidence row or an ATT&amp;CK page.</p>`;
+
+const S=[
+ {k:'The question',h:'Which logins belong to an attacker?',hi:['logs'],m:['Data','auth.txt','one question','1'],
+  p:`<p>The build starts from the LANL 2015 authentication logs: 58 consecutive days of real logins inside one corporate network, about 1.05 billion events from roughly 12,000 users and 17,000 computers. Each row says who logged in, from which computer, to which, how, and whether it worked.</p><p>Somewhere in there a red team ran a real attack. The job is to find it without being told where to look.</p>`},
+ {k:'Slice it',h:'Cut a billion rows down to laptop size',hi:['logs','e1'],m:['Data','≈1B events','a two-week slice','1'],
+  p:`<p>Keep a two-week window that covers the red-team activity and every human user in it, or a uniform random sample of users. Don't add red-team users on purpose: that raises the share of attacks in the slice and makes precision@k look better than it is.</p><p>Save the slice to Parquet in one pass over the file. Every later step then runs in minutes, not hours.</p>`},
+ {k:'Features',h:'Turn each user-hour into a row of numbers',hi:['e1','feat'],m:['Features','raw logins','one row per user·hour','1'],
+  p:`<p>Detectors can't read log lines, so each user's hour becomes a few numbers that change when someone behaves unlike themselves:</p>${feats}`},
+ {k:'Detector 1',h:'Isolation Forest sets the bar',hi:['feat','e2','if'],m:['Detect','feature rows','score 1 of 3','1'],
+  p:`<p>Isolation Forest splits the data at random. A row that gets cut off from the rest in a few splits is unusual. It needs no labels, trains in seconds and has few settings.</p><p>It's the baseline the other models have to beat. If one doesn't, the README says so.</p>`},
+ {k:'Detector 2',h:'An autoencoder learns what normal looks like',hi:['feat','e3','ae'],m:['Detect','daily feature vectors','score 2 of 3','2'],
+  p:`<p>A small dense autoencoder in TensorFlow takes each user's day as one vector and tries to rebuild it. An LSTM over hourly sequences comes in only if it beats the dense version. Trained on ordinary days, it rebuilds normal behaviour well and attacks badly. How badly is the score.</p><p>The error on each feature also shows <em>which</em> number looked wrong. The triage agent uses that later as evidence.</p>`},
+ {k:'Detector 3',h:'A forecast that misses badly is an alert',hi:['feat','e4','fc'],m:['Detect','hourly login volume','score 3 of 3','2'],
+  p:`<p>Forecast each computer's logins for the next hour from its own history. Start with a seasonal baseline and only use something stronger if it wins. When the real count lands far outside the forecast, the size of the gap is a third score.</p>${spark}<p>This gives the forecasting work a job in detection, instead of leaving it on the side.</p>`},
+ {k:'Rank',h:'Blend three scores, cut by analyst time',hi:['e5','e6','e7','rank'],m:['Rank','three scores','a daily top-k','2'],
+  p:`<p>Turn each score into a rank and average the ranks, so no model wins just because its numbers are bigger.</p><p>Then set the cutoff the way a security team would: by how many alerts one analyst can read in a day, not by a point on a curve. The README reports alerts per analyst per day.</p>`},
+ {k:'Evaluate',h:'Check the ranking against the red team',hi:['lab','e8','e9','eval','rank'],m:['Evaluate','ranks + labels','precision@k table','2'],
+  p:`<div class="formula">precision@k = red-team hits in top k ÷ k</div>${ptable}<p>Expect low absolute precision, so lead with lift: how many times better than random, and than the baseline. Be honest about the labels: 749 red-team events is a small, sparse target. Report per user-day, add bootstrap confidence intervals, and write a short section on why the top false positives fired.</p>`},
+ {k:'Evidence',h:'Give the agent facts before pages',hi:['rank','e10','e11','agent','att'],m:['Explain','one top alert','evidence + techniques','3'],
+  p:`<p>For each top alert the agent gets an evidence pack: the features that drove the score, the raw login rows behind them, and the user's normal baseline.</p><p>It then retrieves the ATT&amp;CK pages that fit. For login data that's mostly T1078 Valid Accounts and T1021 Remote Services (lateral movement). Retrieval on its own produces generic text. The evidence is what keeps the note specific.</p>`},
+ {k:'Triage note',h:'A note where every line points to proof',hi:['agent','e12','note'],m:['Explain','evidence + pages','a triage note','3'],p:note},
+ {k:'Grade the notes',h:'Grade the writer, not just the detector',hi:['note','e13','eval'],m:['Evaluate','notes + 30 hand labels','accuracy + faithfulness','3'],
+  p:`<p>Hand-label about 30 alerts with the right technique. Score each note on two things: did it name the right technique, and can every claim be traced to an evidence row or an ATT&amp;CK page?</p><p>Most portfolio projects skip this step, and it's where your eval experience shows.</p>`},
+ {k:'Ship',h:'Precompute offline, serve thin on Cloud Run',hi:['cloud','att','agent','note','e11','e12'],m:['Ship','a scores file','a live dashboard','3'],
+  p:`<p>Score everything offline and save the results to Cloud Storage. A small Streamlit app on Cloud Run lists the day's alerts and calls the LLM only when someone opens one.</p><p>No live streaming pipeline. The role doesn't test it, and building it would use up the third weekend.</p>`}
+];
+
+const gaps=[['Cybersecurity domain',[1,9]],['Time-series features + forecasting',[3,5,6]],['TensorFlow, real project',[5]],['GenAI for security',[9,10,11]],['GCP',[12]]];
+const plan=[['Weekend 1','1–4: data, features, baseline, README','var(--peach)',100],['Weekend 2','5–8: dense autoencoder, forecast, rank, eval','var(--blue)',100],['Weekend 3','9–12: agent, notes, grading, deploy','var(--lav)',100]];
+
+const svg=document.getElementById('dia');
+const cyl=(x,y,w,h,e)=>`M${x} ${y+e} A${w/2} ${e} 0 0 1 ${x+w} ${y+e} V${y+h-e} A${w/2} ${e} 0 0 1 ${x} ${y+h-e} Z`;
+const node=n=>{const e=9,cx=n.x+n.w/2,cy=n.y+n.h/2+(n.cyl?5:0);
+ const shape=n.cyl?`<path class="sh" d="${cyl(n.x+3,n.y+4,n.w,n.h,e)}"/><path class="fill" fill="${F[n.c]}" d="${cyl(n.x,n.y,n.w,n.h,e)}"/><ellipse cx="${cx}" cy="${n.y+e}" rx="${n.w/2}" ry="${e}" fill="#fbf7f1" stroke="currentColor" stroke-width="1.8"/>`
+  :`<rect class="sh" x="${n.x+3}" y="${n.y+4}" width="${n.w}" height="${n.h}" rx="10"/><rect class="fill" fill="${F[n.c]}" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10"/>`;
+ return `<g class="n" id="n-${n.id}">${shape}<text class="bt" x="${cx}" y="${cy-3}">${n.t}</text><text class="bs" x="${cx}" y="${cy+13}">${n.s}</text></g>`};
+const edge=e=>`<g class="e" id="n-${e.id}"><path d="${e.d}"/>${e.l?`<text x="${e.x}" y="${e.y}" text-anchor="${e.a||'middle'}">${e.l}</text>`:''}</g>`;
+svg.innerHTML=`<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--line)"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+<g class="cloud" id="n-cloud"><rect x="776" y="24" width="172" height="350" rx="12"/><text x="862" y="396" text-anchor="middle">Cloud Run</text></g>
+${E.map(edge).join('')}${N.map(node).join('')}`;
+
+const $=id=>document.getElementById(id);
+$('bar').innerHTML=S.map(()=>'<i></i>').join('');
+$('toc').innerHTML=S.map((s,i)=>`<li><button data-i="${i}"><span>${i+1}</span>${s.k}</button></li>`).join('');
+$('gaps').innerHTML=gaps.map(([g,st])=>`<div class="row"><b>${g}</b>${st.map(n=>`<button class="go" data-i="${n-1}">step ${n}</button>`).join('')}</div>`).join('');
+$('plan').innerHTML=plan.map(([w,t,c])=>`<div class="wk"><span>${w}</span><div class="track" style="background:${c}">${t}</div></div>`).join('');
+
+let i=0,seen=new Set();
+const all=[...N.map(n=>n.id),...E.map(e=>e.id),'cloud'];
+function show(k,first){
+ i=Math.max(0,Math.min(S.length-1,k));seen.add(i);const s=S[i];
+ all.forEach(id=>{const g=$('n-'+id);if(!g)return;const on=s.hi.includes(id);
+  if(g.classList.contains('n'))g.classList.toggle('off',!on);else g.classList.toggle('on',on)});
+ $('tk').textContent=`Step ${i+1} · ${s.k}`;$('th').textContent=s.h;$('tp').innerHTML=s.p;
+ s.m.forEach((v,j)=>{const b=$('m'+j);if(first){b.textContent=v;return}b.classList.add('fade');setTimeout(()=>{b.textContent=v;b.classList.remove('fade')},180)});
+ [...$('bar').children].forEach((b,j)=>b.classList.toggle('done',j<=i));
+ document.querySelectorAll('#toc button').forEach((b,j)=>{b.classList.toggle('cur',j===i);b.classList.toggle('seen',seen.has(j)&&j!==i);b.setAttribute('aria-current',j===i?'step':'false')});
+ $('prev').disabled=i===0;$('next').textContent=i===S.length-1?'Start over ↺':'Next →';
+ $('cnt').textContent=`Step ${i+1} of ${S.length}`;
+}
+$('prev').onclick=()=>show(i-1);
+$('next').onclick=()=>show(i===S.length-1?0:i+1);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b){show(+b.dataset.i);if(b.classList.contains('go'))$('dia').scrollIntoView({behavior:'smooth',block:'center'})}});
+document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea'))return;if(e.key==='ArrowRight')show(i+1);if(e.key==='ArrowLeft')show(i-1)});
+const h=window.claude?.hot;
+h?.snapshot?.(()=>({i}));
+const start=d=>show((d&&d.i)|0,true);
+h?.ready?h.ready(start):start(h?.data??{});
+}
+</script>
+</body>
+</html>
