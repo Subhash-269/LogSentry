@@ -38,42 +38,56 @@ def cmd_inspect(a):
         print(f"  day {d:>2}  {n:>4}  {'█' * max(1, n // 5)}")
 
 
-def cmd_subset(a):
-    from .subset import subset
+def cmd_compact(a):
+    from .compact import compact
 
-    meta = subset(Path(a.raw), Path(a.interim), days=a.days, lead_days=a.lead_days,
-                  sample_pct=a.sample_pct, seed=a.seed, start_day=a.start_day)
+    meta = compact(Path(a.raw), Path(a.interim), start_day=a.start_day, end_day=a.end_day,
+                   sample_pct=a.sample_pct, seed=a.seed)
     print(json.dumps(meta, indent=2))
 
 
 def cmd_features(a):
-    from .features import attach_labels, build_features
+    from .features import attach_labels, build_day_features, build_features
 
     interim, out = Path(a.interim), Path(a.processed)
     out.mkdir(parents=True, exist_ok=True)
-    feats = build_features(pl.scan_parquet(interim / "auth.parquet"), warmup_days=a.warmup_days)
-    feats = attach_labels(feats, pl.read_parquet(interim / "redteam.parquet"))
-    feats.write_parquet(out / "features.parquet")
+    hourly = pl.scan_parquet(interim / "auth_hourly.parquet")
+    rt = pl.read_parquet(interim / "redteam.parquet")
+    hour = attach_labels(build_features(hourly, warmup_days=a.warmup_days), rt, "hour")
+    hour.write_parquet(out / "features_hour.parquet")
+    day = attach_labels(build_day_features(hourly, warmup_days=a.warmup_days), rt, "day")
+    day.write_parquet(out / "features_day.parquet")
     print(
-        f"{feats.height:,} user-hours · {feats['src_user'].n_unique():,} users · "
-        f"{int(feats['label'].sum())} red-team user-hours · days "
-        f"{feats['day'].min()}–{feats['day'].max()}"
+        f"{hour.height:,} account-hours · {day.height:,} account-days · "
+        f"{hour['src_user'].n_unique():,} accounts · days {hour['day'].min()}–{hour['day'].max()}\n"
+        f"red team: {int(hour['label'].sum())} account-hours, {int(day['label'].sum())} account-days"
     )
 
 
-def cmd_iforest(a):
-    from .evaluate import markdown_table, ranking_metrics
-    from .iforest import score_iforest
+def cmd_score(a):
+    from .baselines import baseline_scores, day_from_hours
+    from .evaluate import evaluate_methods, markdown_report
+    from .iforest import score_iforest_rolling
 
-    res = Path(a.results)
+    proc, res = Path(a.processed), Path(a.results)
     res.mkdir(parents=True, exist_ok=True)
-    feats = pl.read_parquet(Path(a.processed) / "features.parquet")
-    scores = score_iforest(feats, seed=a.seed)
-    scores.write_parquet(res / "iforest_scores.parquet")
-    metrics = [ranking_metrics(scores, lvl) for lvl in ("hour", "day")]
-    (res / "iforest_metrics.json").write_text(json.dumps(metrics, indent=2))
-    md = markdown_table("Isolation Forest", metrics)
-    (res / "iforest_metrics.md").write_text(md, encoding="utf-8")
+    hour = pl.read_parquet(proc / "features_hour.parquet")
+    day = pl.read_parquet(proc / "features_day.parquet")
+
+    if_hour = score_iforest_rolling(hour, train_days=a.train_days, seed=a.seed)
+    # Compare every method on the same days: the ones the rolling model could score.
+    scored = if_hour["day"].unique().to_list()
+    hour, day = hour.filter(pl.col("day").is_in(scored)), day.filter(pl.col("day").is_in(scored))
+
+    methods = baseline_scores(hour, day, seed=a.seed)
+    methods["iforest"] = {"hour": if_hour, "day": day_from_hours(if_hour, day)}
+    for name, lv in methods.items():
+        lv["day"].write_parquet(res / f"{name}_day_scores.parquet")
+
+    results = evaluate_methods(methods, seed=a.seed)
+    (res / "metrics.json").write_text(json.dumps(results, indent=2))
+    md = markdown_report(results)
+    (res / "metrics.md").write_text(md, encoding="utf-8")
     print(md)
 
 
@@ -97,19 +111,20 @@ def main(argv=None):
 
     sub.add_parser("inspect", help="peek at raw files and red-team timing").set_defaults(fn=cmd_inspect)
 
-    s = sub.add_parser("subset", help="stream auth.txt into a Parquet slice")
-    s.add_argument("--days", type=int, default=14)
-    s.add_argument("--lead-days", type=int, default=3)
-    s.add_argument("--start-day", type=int, default=None)
+    s = sub.add_parser("compact", help="one pass over auth.txt.gz -> hourly counts (Parquet)")
+    s.add_argument("--start-day", type=int, default=0)
+    s.add_argument("--end-day", type=int, default=None, help="exclusive; default: to the end (day 58)")
     s.add_argument("--sample-pct", type=float, default=100.0,
-                   help="uniform share of users to keep (red-team users get no special treatment)")
-    s.set_defaults(fn=cmd_subset)
+                   help="uniform share of accounts to keep (red-team accounts get no special treatment)")
+    s.set_defaults(fn=cmd_compact)
 
     s = sub.add_parser("features", help="user-hour features + labels")
-    s.add_argument("--warmup-days", type=int, default=2)
+    s.add_argument("--warmup-days", type=int, default=1)
     s.set_defaults(fn=cmd_features)
 
-    sub.add_parser("iforest", help="Isolation Forest scores + precision@k").set_defaults(fn=cmd_iforest)
+    s = sub.add_parser("score", help="baselines + rolling Isolation Forest, evaluated side by side")
+    s.add_argument("--train-days", type=int, default=14, help="days of history each daily model sees")
+    s.set_defaults(fn=cmd_score)
 
     a = p.parse_args(argv)
     a.fn(a)

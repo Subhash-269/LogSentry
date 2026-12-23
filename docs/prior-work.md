@@ -69,7 +69,7 @@ All values are percentages.
 
 ## What this project takes from them
 
-1. **Keep every account, and every authentication type.** No sampling by label (log2vec, Larroche). This is already done for users. Machine and local accounts are still dropped, which needs to change.
+1. **Keep every account, and every authentication type.** No sampling by label (log2vec, Larroche). Done: the compact step keeps every account.
 2. **Split by time, never at random.** Score only with data from before each event. Keep the label-free late days for measuring false-positive rate (Larroche, assurance).
 3. **Primary unit is the user-day**, which can be compared with Tuor 2018. Report events or campaigns second.
 4. **Baselines the model has to beat:** random, the first-time-authentication rule (Bowman), and distinct destinations per user-day (AuthBench). Beating Isolation Forest alone means nothing.

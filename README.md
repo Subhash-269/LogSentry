@@ -2,7 +2,7 @@
 
 Finding a red team in a billion real logins, then explaining each alert with an LLM triage agent grounded in MITRE ATT&CK.
 
-**Status:** weekend 1 of 3. The data pipeline and the Isolation Forest baseline are built. Results on the real data come next.
+**Status:** weekend 1 of 3. The data pipeline, three baselines and a past-only Isolation Forest are built. Results on the real data come next.
 
 ## Data
 
@@ -14,19 +14,24 @@ Usernames and computer names are anonymised (`U66@DOM1`, `C17693`), and time is 
 
 | Step | Command | Output |
 |---|---|---|
-| Look at the raw files and when the red team was active | `logsentry inspect` | printed |
-| Stream `auth.txt.gz` into a Parquet slice (default: 14 days, all human users) | `logsentry subset` | `data/interim/auth.parquet` |
-| Build user-hour features and attach labels | `logsentry features` | `data/processed/features.parquet` |
-| Score with Isolation Forest and evaluate | `logsentry iforest` | `results/iforest_metrics.md` |
+| Look at the raw files and when the red team was active | `inspect` | printed |
+| One pass over `auth.txt.gz`: count each (hour, account, source, destination, auth type, logon type, orientation, result) combination, all 58 days, all accounts | `compact` | `data/interim/auth_hourly.parquet` |
+| Build account-hour and account-day features, attach labels | `features` | `data/processed/features_*.parquet` |
+| Score with three baselines and a rolling Isolation Forest, evaluate side by side | `score` | `results/metrics.md` |
 
 ### Choices that affect the numbers
 
-- **No oversampling of red-team users.** The slice keeps either every human user or a uniform sample. Keeping all red-team users and sampling the rest would raise the share of positives in the slice and inflate precision@k.
-- **Report the base rate and lift next to every precision.** With a few hundred positive user-hours among millions, absolute precision will be low. The useful comparison is how much better than random, and how much better than the baseline.
-- **Wilson 95% intervals** on every precision@k, because a top 10 can contain only 0 to 10 hits.
-- **History features look only backwards** (for example, "destinations this user has never reached before"). The first 2 days of the slice serve as history only and aren't scored.
-- **Machine accounts (`C123$`) and `ANONYMOUS LOGON` are dropped.** The model is about people.
-- **Two evaluation levels:** user-hour, and user-day (the highest hourly score in the day). The user-day level is closer to what an analyst reviews.
+- **Nothing is filtered by label.** Every account is kept, including computer accounts (`C123$`), local accounts and `ANONYMOUS LOGON`, and every auth type. Red-team users aren't oversampled. Earlier LANL work that sampled or filtered accounts reported inflated results (log2vec; see Larroche 2026).
+- **All 58 days.** The red team is active only in the first half. The later days have no labels, so the daily alert budget there is spent entirely on false alarms, as it would be in production.
+- **No score uses the future.** Isolation Forest is refit every day on the previous 14 days only. Features such as "destinations this account has never reached before" look only backwards. Day 0 serves as history and isn't scored.
+- **Baselines a model must beat:**
+  - random ranking;
+  - distinct destination computers per account (a label-free count that beat every detector in the AuthBench audit);
+  - first-time destinations (the "first authentication" rule from Bowman et al., RAID 2020).
+- **The primary unit is the account-day,** scored as the worst hour of that day, which can be compared with Tuor et al. (2018). Account-hours are also reported.
+- **Lift over random, Wilson 95% intervals, and recall at a daily alert budget** (an analyst reads the top 10, 50 or 500 accounts each day). Absolute precision will be low, and ROC-AUC isn't reported because even weak detectors reach about 0.95 on this data.
+- **Ties are broken at random** with a fixed seed. The rule baselines give many tied integer scores, and breaking ties by row order would bias them.
+- **It's essentially one intrusion.** About 96% of red-team events come from one source computer (C17693), so these results don't show that the method generalises to other attacks.
 
 See [docs/prior-work.md](docs/prior-work.md) for the papers and audits behind these choices. In particular, Larroche (2026, [arXiv 2607.29390](https://arxiv.org/abs/2607.29390)) shows how sampling, filtering and splitting choices inflated earlier LANL results.
 
@@ -38,15 +43,16 @@ uv run python -m pytest                    # includes an end-to-end run on synth
 
 # Try the pipeline before the real download finishes:
 uv run python -m logsentry --raw data/synth synth
-uv run python -m logsentry --raw data/synth subset --days 10 --start-day 0
+uv run python -m logsentry --raw data/synth compact
 uv run python -m logsentry features
-uv run python -m logsentry iforest
+uv run python -m logsentry score
 
 # Real data: put auth.txt.gz and redteam.txt.gz in data/raw/, then
 uv run python -m logsentry inspect
-uv run python -m logsentry subset            # one pass over auth.txt.gz; stops after the window
+uv run python -m logsentry compact           # one pass over the 7.2 GB file
 uv run python -m logsentry features
-uv run python -m logsentry iforest
+uv run python -m logsentry score
+# Short of memory? compact --sample-pct 25 keeps a uniform quarter of accounts.
 ```
 
 ## Results
@@ -55,5 +61,5 @@ Not run on the real data yet.
 
 ## Roadmap
 
-- Weekend 2: a dense autoencoder on daily feature vectors in TensorFlow (an LSTM only if it beats the dense one), a forecast of hourly login volume whose residual becomes a third anomaly score, a rank-averaged blend, and a section on false positives.
+- Weekend 2: a dense autoencoder on daily feature vectors in TensorFlow (an LSTM only if it beats the dense one), a forecast of hourly login volume whose residual is tested as an extra signal (red-team logins are low-volume, so it may add little; an ablation will show), a rank-averaged blend, and a section on false positives.
 - Weekend 3: an LLM triage agent (evidence pack plus retrieval over ATT&CK pages), triage notes graded for technique accuracy and faithfulness, and a Streamlit dashboard on Cloud Run.

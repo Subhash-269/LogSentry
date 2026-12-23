@@ -199,7 +199,7 @@ const X=i=>10+i*(W-20)/(n-1),Y=v=>H-10-v;const up=band.map((v,i)=>`${X(i)},${Y(v
 return `<svg class="spark" viewBox="0 0 ${W} ${H+16}" role="img" aria-label="Hourly logins track the forecast band for two days, then spike far above it at one hour."><polygon points="${up} ${dn}" fill="var(--blue)" opacity=".45"/><polyline points="${pts.map((v,i)=>`${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="${X(40)}" cy="${Y(pts[40])}" r="5" fill="var(--peach)" stroke="currentColor" stroke-width="1.6"/><text x="${X(40)-10}" y="${Y(pts[40])+4}" text-anchor="end" font-size="11" fill="currentColor" font-family="JetBrains Mono,monospace">gap = alert</text><text x="10" y="${H+12}" font-size="11" fill="var(--mute)" font-family="JetBrains Mono,monospace">blue band: forecast · line: actual · illustrative</text></svg>`})();
 
 const ptable=`<table><thead><tr><th>Detector</th><th>p@10</th><th>p@50</th><th>p@100</th></tr></thead><tbody>
-${['Random (base rate)','Isolation Forest','Autoencoder','Forecast gap','Blend of all three'].map(r=>`<tr><td>${r}</td><td>—</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table><p class="note">The README's results table, to be filled after the run. Each cell gets a confidence interval and its lift over random.</p>`;
+${['Random','Distinct destinations (rule)','First-time destinations (rule)','Isolation Forest','Autoencoder','Blend'].map(r=>`<tr><td>${r}</td><td>—</td><td>—</td><td>—</td></tr>`).join('')}</tbody></table><p class="note">The README's results table, to be filled after the run. Each cell gets a confidence interval and its lift over random.</p>`;
 
 const note=`<pre>ALERT   user U66@DOM1 · day 3, 03:00–04:00
 Summary U66 logged in to 14 computers in one hour.
@@ -218,8 +218,8 @@ Confidence     medium</pre><p class="note">Illustrative, written by hand to show
 const S=[
  {k:'The question',h:'Which logins belong to an attacker?',hi:['logs'],m:['Data','auth.txt','one question','1'],
   p:`<p>The build starts from the LANL 2015 authentication logs: 58 consecutive days of real logins inside one corporate network, about 1.05 billion events from roughly 12,000 users and 17,000 computers. Each row says who logged in, from which computer, to which, how, and whether it worked.</p><p>Somewhere in there a red team ran a real attack. The job is to find it without being told where to look.</p>`},
- {k:'Slice it',h:'Cut a billion rows down to laptop size',hi:['logs','e1'],m:['Data','≈1B events','a two-week slice','1'],
-  p:`<p>Keep a two-week window that covers the red-team activity and every human user in it, or a uniform random sample of users. Don't add red-team users on purpose: that raises the share of attacks in the slice and makes precision@k look better than it is.</p><p>Save the slice to Parquet in one pass over the file. Every later step then runs in minutes, not hours.</p>`},
+ {k:'Compact it',h:'Shrink a billion rows without losing a day',hi:['logs','e1'],m:['Data','≈1B events','hourly counts, all 58 days','1'],
+  p:`<p>Read the 7.2 GB file once and count how often each account made each kind of login, hour by hour. That keeps all 58 days and every account, including computer accounts, with nothing filtered by label.</p><p>The late days have no red-team activity, which is useful: they show how many false alarms the detectors raise on ordinary days.`},
  {k:'Features',h:'Turn each user-hour into a row of numbers',hi:['e1','feat'],m:['Features','raw logins','one row per user·hour','1'],
   p:`<p>Detectors can't read log lines, so each user's hour becomes a few numbers that change when someone behaves unlike themselves:</p>${feats}`},
  {k:'Detector 1',h:'Isolation Forest sets the bar',hi:['feat','e2','if'],m:['Detect','feature rows','score 1 of 3','1'],
